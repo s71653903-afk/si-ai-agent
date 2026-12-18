@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SI Super AI Agent</title>
+  <style>
+    :root { color-scheme: dark; --bg:#09111f; --panel:#111c2e; --line:#263650; --text:#edf4ff; --muted:#9fb0c7; --accent:#78a9ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    main { max-width:1100px; margin:auto; padding:24px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:16px; }
+    h1 { margin:0; font-size:24px; }
+    .grid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(280px,.6fr); gap:16px; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; }
+    #messages { height:430px; overflow:auto; border-bottom:1px solid var(--line); margin-bottom:12px; padding-right:8px; }
+    .message { white-space:pre-wrap; margin:10px 0; line-height:1.45; }
+    .message.user { color:#d4e2ff; }
+    .message.assistant { color:#b9f4df; }
+    .composer { display:flex; gap:8px; }
+    textarea,input,select,button { border:1px solid var(--line); border-radius:8px; background:#0b1525; color:var(--text); padding:10px; }
+    textarea { flex:1; min-height:64px; resize:vertical; }
+    button { cursor:pointer; background:#1d4ed8; border-color:#3b82f6; }
+    button.secondary { background:#17243a; border-color:var(--line); }
+    .row { display:flex; gap:8px; margin-bottom:10px; }
+    select { flex:1; }
+    pre { min-height:260px; white-space:pre-wrap; overflow:auto; color:#b8c7dc; }
+    .muted { color:var(--muted); font-size:13px; }
+    @media (max-width:800px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>SI Super AI Agent</h1><span id="status" class="muted">Checking...</span></header>
+  <div class="grid">
+    <section class="panel">
+      <div id="messages"></div>
+      <div class="composer">
+        <textarea id="prompt" placeholder="Ask SI AI Agent..."></textarea>
+        <button id="send">Send</button>
+      </div>
+    </section>
+    <aside class="panel">
+      <div class="row">
+        <select id="provider" aria-label="AI provider">
+          <option value="openai">OpenAI</option>
+          <option value="claude">Claude</option>
+          <option value="github">GitHub Models</option>
+        </select>
+      </div>
+      <button class="secondary" id="githubStatus">GitHub repository</button>
+      <button class="secondary" id="githubIssues">Issues</button>
+      <button class="secondary" id="githubPrs">Pull requests</button>
+      <button class="secondary" id="githubWorkflows">Workflow runs</button>
+      <button class="secondary" id="localStatus">Local workspace</button>
+      <pre id="output">Choose an action.</pre>
+    </aside>
+  </div>
+</main>
+<script>
+const messages = document.querySelector('#messages');
+const prompt = document.querySelector('#prompt');
+const output = document.querySelector('#output');
+
+async function post(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(body || {})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function addMessage(role, text) {
+  const div = document.createElement('div');
+  div.className = `message ${role}`;
+  div.textContent = `${role === 'user' ? 'You' : 'SI'}: ${text}`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+async function send() {
+  const text = prompt.value.trim();
+  if (!text) return;
+  addMessage('user', text);
+  prompt.value = '';
+  try {
+    const data = await post('/api/chat', {message:text, session_id:'si-super', provider:document.querySelector('#provider').value});
+    addMessage('assistant', `${data.response}\n\n[via ${data.provider}]`);
+  } catch (error) {
+    addMessage('assistant', `Error: ${error.message}`);
+  }
+}
+
+document.querySelector('#send').addEventListener('click', send);
+prompt.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) send();
+});
+
+document.querySelector('#githubStatus').addEventListener('click', async () => {
+  output.textContent = 'Loading GitHub status...';
+  try { output.textContent = (await post('/api/github/status')).output || 'No output'; }
+  catch (error) { output.textContent = error.message; }
+});
+
+async function showGitHub(path, label) {
+  output.textContent = `Loading ${label}...`;
+  try { output.textContent = (await post(path)).output || 'No output'; }
+  catch (error) { output.textContent = error.message; }
+}
+
+document.querySelector('#githubIssues').addEventListener('click', () => showGitHub('/api/github/issues', 'issues'));
+document.querySelector('#githubPrs').addEventListener('click', () => showGitHub('/api/github/prs', 'pull requests'));
+document.querySelector('#githubWorkflows').addEventListener('click', () => showGitHub('/api/github/workflows', 'workflow runs'));
+
+document.querySelector('#localStatus').addEventListener('click', async () => {
+  output.textContent = 'Loading workspace status...';
+  try { output.textContent = (await post('/api/local/status')).output || 'No output'; }
+  catch (error) { output.textContent = error.message; }
+});
+
+fetch('/api/health').then(r => r.json()).then(data => {
+  document.querySelector('#status').textContent = `Healthy · ${data.providers.join(', ')}`;
+}).catch(() => { document.querySelector('#status').textContent = 'Offline'; });
+</script>
+</body>
+</html>

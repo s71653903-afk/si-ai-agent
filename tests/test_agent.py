@@ -1,0 +1,41 @@
+import os
+import unittest
+from unittest.mock import patch
+
+import agent
+
+
+class AgentTests(unittest.TestCase):
+    def test_unknown_provider_is_rejected(self):
+        with self.assertRaises(agent.ProviderError):
+            agent.generate("unknown", "hello")
+
+    def test_openai_requires_api_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(agent.ProviderError):
+                agent.chat_openai("hello")
+
+    def test_anthropic_requires_api_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(agent.ProviderError):
+                agent.chat_anthropic("hello")
+
+    def test_github_requires_token(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(agent.ProviderError):
+                agent.chat_github("hello")
+
+    def test_resilient_generation_falls_back_to_next_provider(self):
+        with patch.object(agent, "PROVIDERS", {
+            "openai": lambda message, model=None, history=None: (_ for _ in ()).throw(
+                agent.ProviderError("offline")
+            ),
+            "claude": lambda message, model=None, history=None: "fallback response",
+        }):
+            result = agent.generate_resilient("openai", "hello")
+        self.assertEqual(result["provider"], "claude")
+        self.assertEqual(result["response"], "fallback response")
+
+
+if __name__ == "__main__":
+    unittest.main()
