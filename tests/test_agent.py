@@ -36,6 +36,14 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["provider"], "claude")
         self.assertEqual(result["response"], "fallback response")
 
+    def test_smart_router_uses_openai_for_code(self):
+        with patch.dict(os.environ, {"DEFAULT_PROVIDER": "openai"}, clear=False):
+            self.assertEqual(agent.route_provider("Fix this Python API bug"), "openai")
+
+    def test_smart_router_uses_claude_for_analysis(self):
+        with patch.dict(os.environ, {"DEFAULT_PROVIDER": "openai"}, clear=False):
+            self.assertEqual(agent.route_provider("Analyze the architecture and plan"), "claude")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,52 @@
 import json
 import os
+import sqlite3
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from agent import ProviderError, generate_resilient
+from agent import ProviderError, generate_resilient, generate_ensemble, route_provider
 from tools import github_status, local_status, github_issues, github_prs, github_workflows
 
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
 SESSIONS = {}
+DB_PATH = ROOT / "si_agent.db"
+DB_LOCK = threading.Lock()
+
+
+def init_database():
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS messages "
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, "
+            "role TEXT NOT NULL, content TEXT NOT NULL, provider TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_session "
+            "ON messages(session_id, id)"
+        )
+
+
+def load_history(session_id, limit=20):
+    with DB_LOCK, sqlite3.connect(DB_PATH) as db:
+        rows = db.execute(
+            "SELECT role, content FROM messages "
+            "WHERE session_id=? ORDER BY id DESC LIMIT ?",
+            (session_id, limit),
+        ).fetchall()
+    return [{"role": role, "content": content} for role, content in reversed(rows)]
+
+
+def save_message(session_id, role, content, provider=None):
+    with DB_LOCK, sqlite3.connect(DB_PATH) as db:
+        db.execute(
+            "INSERT INTO messages(session_id, role, content, provider) VALUES (?, ?, ?, ?)",
+            (session_id, role, content, provider),
+        )
+
+
+init_database()
 
 
 class AgentHandler(BaseHTTPRequestHandler):
@@ -27,7 +65,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 "claude" if os.getenv("ANTHROPIC_API_KEY") else None,
                 "github" if os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") else None,
             ]
-            return self._send(200, {"ok": True, "providers": [p for p in configured if p]})
+            return self._send(200, {
+                "ok": True,
+                "providers": [p for p in configured if p],
+                "router": "smart",
+                "ensemble": len([p for p in configured if p]) >= 2,
+            })
         if self.path in ("/", "/index.html"):
             index = STATIC_DIR / "index.html"
             return self._send(200, index.read_bytes(), "text/html; charset=utf-8")
@@ -45,14 +88,17 @@ class AgentHandler(BaseHTTPRequestHandler):
             if not message:
                 return self._send(400, {"error": "message is required"})
             session_id = str(data.get("session_id", "default"))[:128]
-            history = SESSIONS.setdefault(session_id, [])
+            history = load_history(session_id)
             try:
-                result = generate_resilient(data.get("provider"), message, data.get("model"), history[-20:])
-                history.extend([
-                    {"role": "user", "content": message},
-                    {"role": "assistant", "content": result["response"]},
-                ])
-                del history[:-40]
+                mode = str(data.get("provider", "smart")).lower()
+                if mode == "smart":
+                    mode = route_provider(message)
+                if mode == "ensemble":
+                    result = generate_ensemble(message, history)
+                else:
+                    result = generate_resilient(mode, message, data.get("model"), history)
+                save_message(session_id, "user", message)
+                save_message(session_id, "assistant", result["response"], result.get("provider"))
                 return self._send(200, result)
             except ProviderError as exc:
                 return self._send(502, {"error": str(exc)})

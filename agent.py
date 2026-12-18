@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -126,3 +127,73 @@ def generate_resilient(provider, message, model=None, history=None):
         except ProviderError as exc:
             errors.append(f"{name}: {exc}")
     raise ProviderError("All configured providers failed. " + " | ".join(errors))
+
+
+def route_provider(message):
+    text = message.lower()
+    code_terms = (
+        "code", "python", "javascript", "typescript", "github",
+        "bug", "api", "database", "sql", "function", "class",
+    )
+    analysis_terms = (
+        "analyze", "compare", "reason", "plan", "strategy",
+        "proof", "security", "architecture", "decision",
+    )
+    if any(term in text for term in code_terms):
+        return "openai"
+    if any(term in text for term in analysis_terms):
+        return "claude"
+    return os.getenv("DEFAULT_PROVIDER", "openai").lower()
+
+
+def generate_ensemble(message, history=None):
+    names = [name for name in ("openai", "claude", "github") if provider_is_configured(name)]
+    if len(names) < 2:
+        raise ProviderError(
+            "Ensemble mode requires at least two configured providers "
+            "(OPENAI_API_KEY, ANTHROPIC_API_KEY, or GITHUB_TOKEN/GH_TOKEN)"
+        )
+
+    answers = {}
+    with ThreadPoolExecutor(max_workers=len(names)) as executor:
+        futures = {
+            executor.submit(generate, name, message, None, history): name
+            for name in names
+        }
+        for future in as_completed(futures):
+            name = futures[future]
+            try:
+                answers[name] = future.result()
+            except ProviderError:
+                continue
+
+    if not answers:
+        raise ProviderError("No provider in ensemble mode returned a result")
+
+    synthesis_request = (
+        "Synthesize these independent model answers into one accurate final answer.\n"
+        "Resolve contradictions without guessing. Preserve useful details and state uncertainty.\n\n"
+        + "\n\n".join(f"[{name}]\n{answer}" for name, answer in answers.items())
+    )
+    try:
+        synthesized = generate(route_provider(message), synthesis_request, None, None)
+        provider = route_provider(message)
+    except ProviderError:
+        synthesized = next(iter(answers.values()))
+        provider = next(iter(answers))
+
+    return {
+        "response": synthesized,
+        "provider": f"ensemble:{','.join(answers)}",
+        "synthesizer": provider,
+    }
+
+
+def provider_is_configured(name):
+    if name == "openai":
+        return bool(os.getenv("OPENAI_API_KEY"))
+    if name == "claude":
+        return bool(os.getenv("ANTHROPIC_API_KEY"))
+    if name == "github":
+        return bool(os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN"))
+    return False

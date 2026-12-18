@@ -1,6 +1,7 @@
 # SI Super AI Agent
 
 SI Super AI Agent is a dependency-free web agent with session memory, resilient provider fallback, a chat interface, GitHub automation, and local workspace tasks.
+It includes smart provider routing and optional multi-model ensemble synthesis across OpenAI, Claude, and GitHub Models.
 
 ## Providers
 
