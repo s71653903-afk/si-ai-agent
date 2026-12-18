@@ -1,42 +1,62 @@
-# SI Super AI Agent
+# SI — مساعد ذكاء اصطناعي متعدد النماذج
 
-SI Super AI Agent is a dependency-free web agent with session memory, resilient provider fallback, a chat interface, GitHub automation, and local workspace tasks.
-It includes smart provider routing and optional multi-model ensemble synthesis across OpenAI, Claude, and GitHub Models.
+تطبيق محادثة ذاتي الاستضافة بواجهة عربية، وسجل محادثات محلي، واختيار بين OpenAI وClaude وGitHub Models. لا توجد ادعاءات بأن النماذج خالية من الأخطاء؛ يعرض التطبيق المزوّد المستخدم ويشجّع على التحقق من المعلومات المهمة.
 
-## Providers
+## البدء
 
-- OpenAI
-- Anthropic Claude
-- GitHub Models
-
-## Run
+يتطلب Python 3.10+ ولا يحتاج إلى حزم خارجية.
 
 ```bash
-export OPENAI_API_KEY=...
-# or
-export ANTHROPIC_API_KEY=...
-# or
-export GITHUB_TOKEN=...
+git clone https://github.com/s71653903-afk/si-ai-agent.git
+cd si-ai-agent
+cp .env.example .env
+```
 
+أضف مفتاحًا واحدًا أو أكثر إلى `.env`:
+
+```dotenv
+OPENAI_API_KEY=...
+ANTHROPIC_API_KEY=...
+GITHUB_TOKEN=...
+```
+
+ثم شغّل الخادم وافتح `http://127.0.0.1:8080`:
+
+```bash
 python3 server.py
 ```
 
-Open `http://127.0.0.1:8080`.
+يمكن تشغيل مزوّد واحد أو أكثر. يتطلب وضع **دمج عدة نماذج** مفتاحين مهيّأين على الأقل؛ يرسل الطلب إلى النماذج المحددة ثم يطلب من أحدها تركيب إجابة مشتركة، لذلك قد يستغرق وقتًا أطول وتُحتسب تكلفة كل استدعاء لدى مزوّده. يوجّه الوضع التلقائي الطلبات البرمجية والتحليلية باستخدام قواعد بسيطة قابلة للتوقع، وليس تصنيفًا مضمونًا.
 
-## Configuration
+## الإعدادات
 
-| Variable | Purpose |
+| المتغير | الاستخدام |
 |---|---|
-| `OPENAI_API_KEY` | OpenAI authentication |
-| `ANTHROPIC_API_KEY` | Claude authentication |
-| `GITHUB_TOKEN` or `GH_TOKEN` | GitHub Models and GitHub CLI authentication |
-| `OPENAI_MODEL` | OpenAI model override |
-| `ANTHROPIC_MODEL` | Claude model override |
-| `GITHUB_MODEL` | GitHub Models model override |
-| `DEFAULT_PROVIDER` | Default provider (`openai`, `claude`, or `github`) |
-| `HOST` | HTTP bind host |
-| `PORT` | HTTP port |
+| `OPENAI_API_KEY` | مفتاح OpenAI |
+| `ANTHROPIC_API_KEY` | مفتاح Anthropic |
+| `GITHUB_TOKEN` أو `GH_TOKEN` | مفتاح GitHub Models وGitHub CLI |
+| `OPENAI_MODEL` | معرّف نموذج OpenAI |
+| `ANTHROPIC_MODEL` | معرّف نموذج Claude |
+| `GITHUB_MODEL` | معرّف نموذج GitHub Models |
+| `DEFAULT_PROVIDER` | المزوّد الافتراضي |
+| `PROVIDER_TIMEOUT_SECONDS` | مهلة طلب المزوّد (افتراضيًا 45 ثانية) |
+| `SI_DATABASE_PATH` | مسار قاعدة SQLite (افتراضيًا `si_agent.db`) |
+| `HOST` و`PORT` | عنوان ومنفذ خادم الويب |
 
-## Workspace and GitHub actions
+تُقرأ متغيرات النظام أولًا، ثم تُستخدم قيم `.env` فقط للمتغيرات غير المضبوطة. لا ترفع `.env` أو مفاتيح API إلى Git. يعمل الخادم افتراضيًا على loopback فقط (`127.0.0.1`)؛ لا تعرضه على شبكة عامة دون إضافة مصادقة وHTTPS أمامه.
 
-The web UI exposes read-only local Git status and `gh repo view` actions. Provider credentials are only read by the server; they are never sent to the browser.
+## الميزات
+
+- محادثات متعددة محفوظة محليًا في SQLite، مع استعادة السجل وحذف المحادثات وتصدير النص.
+- اختيار يدوي للمزوّد، توجيه تلقائي، أو دمج متوازٍ متعدد النماذج.
+- أزرار قراءة لحالة Git وGitHub Issues وPull Requests وعمليات workflow باستخدام `gh`.
+- واجهة عربية RTL متجاوبة؛ محتوى المحادثة يعرض كنص عادي ولا ينفذ HTML مرسلًا من النموذج.
+- لا تُرسل مفاتيح API إلى المتصفح.
+
+أدوات GitHub تحتاج تثبيت `gh` وتسجيل الدخول إليه. الأزرار الحالية للقراءة فقط. يقتصر السجل على قاعدة محلية غير مشفرة؛ لا تحفظ فيه معلومات حساسة.
+
+## الاختبار
+
+```bash
+python3 -m unittest discover -s tests -v
+```
