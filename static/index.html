@@ -117,10 +117,12 @@
       <select id="provider">
         <option value="smart">اختيار تلقائي سريع</option>
         <option value="ensemble">دمج عدة نماذج (أبطأ)</option>
+        <option value="agent">وكيل أدوات للقراءة فقط</option>
         <option value="openai">OpenAI</option>
         <option value="claude">Claude</option>
         <option value="github">GitHub Models</option>
       </select>
+      <small class="muted">وضع الوكيل يقتصر على أدوات GitHub والحالة المحلية المسموح بها.</small>
       <div id="providers" class="muted">جارٍ فحص مزوّدي الخدمة…</div>
     </div>
   </aside>
@@ -182,7 +184,7 @@ function showWelcome() {
   messages.replaceChildren(welcome);
 }
 
-function appendMessage(role, text, provider = '', sources = []) {
+function appendMessage(role, text, provider = '', sources = [], tools = []) {
   $('#welcome')?.remove();
   const item = document.createElement('article');
   item.className = `message ${role}`;
@@ -191,7 +193,8 @@ function appendMessage(role, text, provider = '', sources = []) {
     const meta = document.createElement('div');
     meta.className = 'message-meta';
     const titles = sources.map(source => source.title);
-    meta.textContent = `النموذج: ${provider}${titles.length ? ` · المراجع: ${titles.join('، ')}` : ''}`;
+    const toolLabel = tools.length ? ` · الأدوات: ${tools.join('، ')}` : '';
+    meta.textContent = `النموذج: ${provider}${titles.length ? ` · المراجع: ${titles.join('، ')}` : ''}${toolLabel}`;
     item.append(meta);
   }
   messages.append(item);
@@ -303,7 +306,7 @@ async function sendMessage(event) {
     });
     pending.remove();
     if (currentConversation === conversationId) {
-      appendMessage('assistant', result.response, result.provider, result.knowledge_sources || []);
+      appendMessage('assistant', result.response, result.provider, result.knowledge_sources || [], result.tools_used || []);
       $('#current-title').textContent = text.slice(0, 80);
     }
     await refreshConversations();
@@ -359,6 +362,7 @@ async function updateHealth() {
         option.disabled = !data.providers.includes(option.value);
       }
       if (option.value === 'ensemble') option.disabled = !data.ensemble;
+      if (option.value === 'agent') option.disabled = data.providers.length === 0;
     });
   } catch {
     $('#status').innerHTML = '<i class="dot"></i> الخادم غير متصل';

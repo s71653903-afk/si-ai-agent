@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 from agent import (
     ProviderError,
     generate_ensemble,
+    generate_agent,
     generate_resilient,
     provider_is_configured,
     route_provider,
@@ -378,7 +379,14 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 if mode == "smart":
                     mode = route_provider(message)
-                if mode == "ensemble":
+                if mode == "agent":
+                    result = generate_agent(
+                        route_provider(message),
+                        model_message,
+                        data.get("model"),
+                        history,
+                    )
+                elif mode == "ensemble":
                     result = generate_ensemble(model_message, history)
                 else:
                     result = generate_resilient(

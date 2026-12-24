@@ -57,6 +57,57 @@ class AgentTests(unittest.TestCase):
     def test_smart_router_recognizes_arabic_analysis(self):
         self.assertEqual(agent.route_provider("حلل المعمارية وخطط"), "claude")
 
+    def test_agent_plan_accepts_only_known_tool_names(self):
+        valid = agent.parse_agent_plan(
+            '{"tool_calls":["github_status"],"answer":""}'
+        )
+        self.assertEqual(valid["tool_calls"], ["github_status"])
+        self.assertIsNone(
+            agent.parse_agent_plan(
+                '{"tool_calls":["run_shell"],"answer":""}'
+            )
+        )
+
+    def test_agent_plan_rejects_arguments_duplicates_and_too_many_tools(self):
+        self.assertIsNone(
+            agent.parse_agent_plan(
+                '{"tool_calls":[{"name":"github_status","command":"id"}],"answer":""}'
+            )
+        )
+        self.assertIsNone(
+            agent.parse_agent_plan(
+                '{"tool_calls":["local_status","local_status"],"answer":""}'
+            )
+        )
+        self.assertIsNone(
+            agent.parse_agent_plan(
+                '{"tool_calls":["github_status","github_issues","github_prs","local_status"],"answer":""}'
+            )
+        )
+
+    def test_agent_executes_allowlisted_read_only_tool_and_reports_usage(self):
+        with patch.object(agent, "generate_resilient", side_effect=[
+            {"response": '{"tool_calls":["github_status"],"answer":""}', "provider": "openai"},
+            {"response": "المستودع متاح.", "provider": "openai"},
+        ]):
+            with patch("tools.execute_agent_tool", return_value=(True, "owner/repo")) as execute:
+                result = agent.generate_agent("openai", "اعرض حالة GitHub")
+        execute.assert_called_once_with("github_status")
+        self.assertEqual(result["response"], "المستودع متاح.")
+        self.assertEqual(result["tools_used"], ["github_status"])
+        self.assertTrue(result["agent_mode"])
+
+    def test_agent_direct_answer_does_not_execute_tools(self):
+        with patch.object(agent, "generate_resilient", return_value={
+            "response": '{"tool_calls":[],"answer":"إجابة مباشرة"}',
+            "provider": "openai",
+        }):
+            with patch("tools.execute_agent_tool") as execute:
+                result = agent.generate_agent("openai", "مرحبا")
+        execute.assert_not_called()
+        self.assertEqual(result["response"], "إجابة مباشرة")
+        self.assertEqual(result["tools_used"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
